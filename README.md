@@ -9,6 +9,7 @@
 - **優先度付け（0-10段階）** - High Priority（優先度8以上）のみ通知、Low Priority（7以下）はスキップ
 - **重複排除** - SQLiteで既読管理、同じエントリは二度通知しない
 - **Discord Webhook通知** - High Priorityアラートを個別に赤色で強調表示
+- **🎯 ユーザー技術スタックフィルタ** - あなたが使っている言語・エコシステムの脆弱性だけ配信（`gh` でGitHubリポを解析して自動生成、OSの脆弱性は共通リスクとして常時配信）
 
 ## カバーしている言語・エコシステム
 
@@ -39,14 +40,18 @@
 ```
 tech_news/
 ├── config/
-│   ├── feeds.yaml          # フィード定義
-│   └── filters.yaml        # フィルタルール
+│   ├── feeds.yaml                # フィード定義
+│   ├── filters.yaml              # フィルタルール（OSキーワード含む）
+│   ├── user_stack.yaml.example   # ユーザー技術スタックのテンプレート
+│   └── user_stack.yaml           # ユーザー固有（自動生成、gitignore）
 ├── src/
 │   ├── main.py            # メインスクリプト
 │   ├── feed_parser.py     # RSSパーサー
 │   ├── filter_engine.py   # フィルタエンジン
 │   ├── notifier.py        # Discord通知
 │   └── db.py              # 既読管理DB
+├── scripts/
+│   └── detect_tech_stack.py  # gh で GitHub リポを解析して user_stack.yaml を生成
 ├── data/
 │   └── seen.db            # SQLite（自動生成）
 ├── logs/
@@ -99,7 +104,72 @@ echo 'export DISCORD_WEBHOOK_URL="https://discord.com/api/webhooks/YOUR_WEBHOOK_
 source ~/.bashrc
 ```
 
-### 4. テスト実行
+### 4. ユーザー技術スタックの設定（推奨）
+
+あなたのGitHubリポジトリを解析して、使っている技術に関係するセキュリティニュースだけを配信します。
+
+**自動生成（推奨）:**
+
+```bash
+# gh CLI の認証が必要
+gh auth status
+
+# あなたのGitHubユーザー名で解析
+python3 scripts/detect_tech_stack.py --user YOUR_GITHUB_USER
+
+# 中身を確認せずdry-runしたい場合
+python3 scripts/detect_tech_stack.py --user YOUR_GITHUB_USER --dry-run
+
+# 検出結果に手動でキーワードを追加 / 除外
+python3 scripts/detect_tech_stack.py --user YOUR_GITHUB_USER \
+    --include go,rust --exclude ruby
+```
+
+生成物は `config/user_stack.yaml` に書き出されます（gitignore対象）。
+例:
+
+```yaml
+tech_keywords:
+  - python
+  - pip
+  - typescript
+  - node
+  - npm
+  - docker
+  - flutter
+  - dart
+```
+
+**手動編集:**
+
+`config/user_stack.yaml.example` をコピーして編集:
+
+```bash
+cp config/user_stack.yaml.example config/user_stack.yaml
+# エディタで tech_keywords を編集
+```
+
+**外部注入（複数ホストにデプロイする場合など）:**
+
+優先順位:
+1. `USER_STACK_JSON` 環境変数（JSON文字列、最優先）
+2. `USER_STACK_FILE` 環境変数（ファイルパス）
+3. `config/user_stack.yaml`（デフォルト）
+4. 未設定 → 全キーワードで配信（従来動作）
+
+```bash
+# JSON直接注入
+export USER_STACK_JSON='{"tech_keywords":["python","pip","docker"]}'
+
+# ファイルパス指定
+export USER_STACK_FILE=/opt/tech_news_configs/alice.yaml
+```
+
+**OSの脆弱性は常時配信:**
+
+`config/filters.yaml` の `os_keywords` に定義された Linux/macOS/Windows 関連キーワードは、`user_stack.yaml` の内容に関係なく常に通知対象です（共通リスクのため）。この挙動を変えたい場合は `filters.yaml` を直接編集してください。
+
+### 5. テスト実行
 
 ```bash
 python3 src/main.py

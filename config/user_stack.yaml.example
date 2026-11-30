@@ -1,0 +1,26 @@
+# ユーザー技術スタック設定
+#
+# ここで指定したキーワードにマッチするセキュリティニュースのみ配信されます。
+# OSの脆弱性（Linux / macOS / Windows）は filters.yaml の os_keywords で
+# 常時配信されるため、ここに書く必要はありません。
+#
+# このファイルは自動生成できます:
+#   python3 scripts/detect_tech_stack.py --user YOUR_GITHUB_USER
+#
+# 外部注入の優先順位:
+#   1. 環境変数 USER_STACK_JSON (JSONそのもの) — 最優先
+#   2. 環境変数 USER_STACK_FILE (ファイルパス)
+#   3. config/user_stack.yaml (このファイル) — デフォルト
+#   4. 未設定 → 全キーワードで配信（従来動作）
+#
+# tech_keywords を空リストにすると「OSセキュリティのみ配信」になります。
+
+tech_keywords:
+  # 例: Pythonメイン、Docker利用、Flutterアプリ開発者
+  - python
+  - pip
+  - pypi
+  - docker
+  - container
+  - flutter
+  - dart

@@ -5,7 +5,7 @@ from datetime import datetime
 from dotenv import load_dotenv
 
 from feed_parser import FeedParser
-from filter_engine import FilterEngine
+from filter_engine import FilterEngine, load_user_stack
 from notifier import DiscordNotifier
 from db import SeenDB
 
@@ -30,9 +30,16 @@ def main():
 
     # 初期化
     parser = FeedParser(base_dir / "config" / "feeds.yaml")
-    filter_engine = FilterEngine(base_dir / "config" / "filters.yaml")
+    user_stack = load_user_stack(default_path=base_dir / "config" / "user_stack.yaml")
+    filter_engine = FilterEngine(base_dir / "config" / "filters.yaml", user_stack=user_stack)
     db = SeenDB(base_dir / "data" / "seen.db")
     notifier = DiscordNotifier()
+
+    if user_stack is not None:
+        tech = user_stack.get("tech_keywords", [])
+        logger.info(f"User stack filter enabled: {len(tech)} keywords ({', '.join(tech[:8])}{'...' if len(tech) > 8 else ''})")
+    else:
+        logger.info("User stack filter disabled (no config) — delivering all configured keywords")
 
     logger.info("Starting feed check...")
 

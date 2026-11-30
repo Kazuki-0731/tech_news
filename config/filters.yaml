@@ -1,3 +1,23 @@
+# OSの脆弱性はユーザー技術スタックに関わらず常時配信（共通リスク）
+os_keywords:
+  - linux
+  - ubuntu
+  - debian
+  - fedora
+  - redhat
+  - rhel
+  - centos
+  - arch linux
+  - macos
+  - mac os
+  - darwin
+  - osx
+  - windows
+  - win32
+  - win64
+  - windows 10
+  - windows 11
+
 # グローバルフィルタ（全フィードに適用）
 global:
   include_keywords:

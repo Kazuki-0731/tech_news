@@ -21,6 +21,9 @@ logs/*.log.*
 .env
 .env.local
 
+# ユーザー固有の技術スタック設定（detect_tech_stack.py で生成）
+config/user_stack.yaml
+
 # IDE
 .vscode/
 .idea/
