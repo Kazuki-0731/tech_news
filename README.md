@@ -9,11 +9,6 @@
 - **優先度付け（0-10段階）** - High Priority（優先度8以上）のみ通知、Low Priority（7以下）はスキップ
 - **重複排除** - SQLiteで既読管理、同じエントリは二度通知しない
 - **Discord Webhook通知** - High Priorityアラートを個別に赤色で強調表示
-- **🤖 AI要約機能（Ollama統合）** - 完全無料、オプション機能
-  - 英語タイトルを日本語に自動翻訳（本文から内容を理解して適切なタイトルを生成）
-  - 記事本文から日本語要約を自動生成（2-3文）
-  - High Priority通知のみ適用
-  - Ollama未起動時は自動的に無効化
 
 ## カバーしている言語・エコシステム
 
@@ -51,7 +46,6 @@ tech_news/
 │   ├── feed_parser.py     # RSSパーサー
 │   ├── filter_engine.py   # フィルタエンジン
 │   ├── notifier.py        # Discord通知
-│   ├── summarizer.py      # AI要約（Ollama）
 │   └── db.py              # 既読管理DB
 ├── data/
 │   └── seen.db            # SQLite（自動生成）
@@ -105,78 +99,7 @@ echo 'export DISCORD_WEBHOOK_URL="https://discord.com/api/webhooks/YOUR_WEBHOOK_
 source ~/.bashrc
 ```
 
-### 4. Ollama（AI要約）のセットアップ（オプション）
-
-High Priority通知に日本語タイトル＆要約を自動追加する機能です（完全無料）。
-
-**📝 AI要約機能の動作:**
-1. **英語タイトルの日本語化**
-   - 英語タイトルを検出（日本語文字が含まれていない場合）
-   - 記事本文を読み込んで内容を理解
-   - 適切な日本語タイトルを生成（20文字以内推奨）
-   - 例: `CVE-2018-25092` → `DiscordSailv2脆弱性：不正アクセスリスク`
-
-2. **日本語要約の生成**
-   - 記事URLから本文を自動取得（BeautifulSoup4）
-   - Ollama APIで日本語要約を生成（2-3文）
-   - Discord通知の説明欄に追加
-
-3. **対象**
-   - High Priority（優先度8以上）通知のみ
-   - Ollama未起動時は自動的に無効化（通常通知は継続）
-
-**Ollamaのインストール**
-
-```bash
-# Linux/macOS
-curl -fsSL https://ollama.com/install.sh | sh
-
-# または https://ollama.com/download からダウンロード
-```
-
-**モデルのダウンロード**
-
-```bash
-# 推奨: gemma2（日本語対応、軽量で高速）
-ollama pull gemma2
-
-# または llama3.2
-ollama pull llama3.2
-```
-
-**モデルの変更方法**
-
-デフォルトは `gemma2:9b` です。環境変数で変更できます：
-
-```bash
-# .env ファイルに追記
-OLLAMA_MODEL=qwen2.5:0.5b  # VPS/低スペック向け軽量版
-
-# または直接環境変数を設定
-export OLLAMA_MODEL=qwen2.5:0.5b
-```
-
-**推奨モデル（スペック別）:**
-- **低スペック（メモリ1-2GB）**: `qwen2.5:0.5b` - 約400MB、軽量で高速
-- **中スペック（メモリ2-4GB）**: `gemma2:2b` - 約1.5GB
-- **高スペック（メモリ6GB以上）**: `gemma2:9b` - 約5.4GB、高精度（デフォルト）
-
-**Ollamaサーバーの起動**
-
-```bash
-# バックグラウンドで自動起動（通常は自動で起動済み）
-ollama serve
-```
-
-**動作確認**
-
-```bash
-curl http://localhost:11434/api/tags
-```
-
-JSONレスポンスが返ってくればOKです。
-
-### 5. テスト実行
+### 4. テスト実行
 
 ```bash
 python3 src/main.py
@@ -185,7 +108,6 @@ python3 src/main.py
 **初回実行時の注意:**
 - 各フィードから先頭5件を取得し、High Priority（優先度8以上）のみ通知
 - 初回は15-20件程度の通知が送信される可能性があります
-- Ollama有効時、各通知に5-10秒程度かかります（AI要約生成のため）
 - Discord Rate Limit（429エラー）が発生する場合がありますが、正常動作です
 - 2回目以降は新規エントリのみ通知されます（通常0-3件程度）
 
@@ -434,32 +356,6 @@ Slack など他のサービスに通知したい場合は、`src/notifier.py` �
 
 - `data/seen.db` が正しく機能しているか確認
 - データベースファイルの権限を確認
-
-### AI要約が生成されない
-
-1. **Ollamaが起動しているか確認**
-   ```bash
-   curl http://localhost:11434/api/tags
-   ```
-   エラーが出る場合は `ollama serve` で起動
-
-2. **モデルがダウンロードされているか確認**
-   ```bash
-   ollama list
-   ```
-   `gemma2:9b` または `llama3.2` が表示されるか確認
-
-3. **ログを確認**
-   - `Generating Japanese title for: ...` が出力されているか
-   - `Ollama API failed: ...` エラーがないか確認
-
-4. **High Priority通知のみ対象**
-   - 優先度7以下の通知にはAI要約は追加されません
-
-### AI要約の精度が低い
-
-- より大きなモデルに変更: `ollama pull llama3.1:70b`（要高スペックマシン）
-- プロンプトを調整: `src/summarizer.py` の `_generate_summary()` を編集
 
 ## ライセンス
 
