@@ -4,6 +4,9 @@ from datetime import datetime
 
 _SENT_ENDINGS = ("。", "！", "？", ".", "!", "?")
 
+# カテゴリ → 送信チャンネル。該当しないカテゴリは tech-news に流す。
+_SECURITY_CATEGORIES = {"cve", "security", "package", "os"}
+
 
 def _truncate_at_sentence(text, limit):
     """limit 文字以内に収まるように文の区切りで切る。収まるなら無変更。"""
@@ -23,30 +26,50 @@ def _truncate_at_sentence(text, limit):
 
 class DiscordNotifier:
     def __init__(self):
-        self.webhook_url = os.environ.get("DISCORD_WEBHOOK_URL")
+        # DISCORD_WEBHOOK_URL は後方互換 (security 用として扱う)
+        self.webhook_security = (
+            os.environ.get("DISCORD_WEBHOOK_URL_SECURITY")
+            or os.environ.get("DISCORD_WEBHOOK_URL")
+        )
+        self.webhook_tech = os.environ.get("DISCORD_WEBHOOK_URL_TECH")
+
+    def _webhook_for(self, entry):
+        if entry.get("category") in _SECURITY_CATEGORIES:
+            return self.webhook_security, "security"
+        return self.webhook_tech, "tech"
 
     def send_batch(self, entries, batch_size=5):
-        """High Priority（優先度8以上）のみを個別送信"""
-        if not self.webhook_url:
-            print("DISCORD_WEBHOOK_URL not set")
-            return
+        """category でチャンネル振り分け:
+          - security カテゴリ: priority >= 8 のみ (従来挙動)
+          - tech カテゴリ (mobile/general): filter 通過を全件 (priority >= 5)"""
+        security_items = [
+            e for e in entries
+            if e.get("category") in _SECURITY_CATEGORIES and e["priority"] >= 8
+        ]
+        tech_items = [
+            e for e in entries
+            if e.get("category") not in _SECURITY_CATEGORIES
+        ]
+        security_skipped = sum(
+            1 for e in entries
+            if e.get("category") in _SECURITY_CATEGORIES and e["priority"] < 8
+        )
 
-        # High Level（優先度8以上）のみ通知
-        high_priority = [e for e in entries if e["priority"] >= 8]
+        if security_items:
+            print(f"Sending {len(security_items)} security notifications")
+        if tech_items:
+            print(f"Sending {len(tech_items)} tech notifications")
+        if security_skipped:
+            print(f"Skipped {security_skipped} lower priority security entries (priority < 8)")
 
-        if high_priority:
-            print(f"Sending {len(high_priority)} high priority notifications")
+        for entry in security_items + tech_items:
+            webhook, kind = self._webhook_for(entry)
+            if not webhook:
+                print(f"No webhook configured for {kind}: {entry['title'][:60]}")
+                continue
+            self._send_single(entry, webhook_url=webhook, is_priority=(entry["priority"] >= 8))
 
-        # 優先度8未満はスキップ
-        skipped = len([e for e in entries if e["priority"] < 8])
-        if skipped > 0:
-            print(f"Skipped {skipped} lower priority entries (priority < 8)")
-
-        # 高優先度のみ個別送信
-        for entry in high_priority:
-            self._send_single(entry, is_priority=True)
-
-    def _send_single(self, entry, is_priority=False):
+    def _send_single(self, entry, webhook_url=None, is_priority=False):
         color = 0xFF0000 if is_priority else 0x00FF00  # 赤 or 緑
 
         description = _truncate_at_sentence(entry["summary"] or "", 700)
@@ -68,7 +91,7 @@ class DiscordNotifier:
             "timestamp": entry["published"].isoformat() if entry["published"] else None
         }
 
-        self._post({"embeds": [embed]})
+        self._post({"embeds": [embed]}, webhook_url=webhook_url)
 
     def _send_batch_embed(self, entries):
         if not entries:
@@ -88,9 +111,13 @@ class DiscordNotifier:
 
         self._post({"embeds": [embed]})
 
-    def _post(self, payload):
+    def _post(self, payload, webhook_url=None):
+        url = webhook_url or self.webhook_security
+        if not url:
+            print("No webhook URL available for post")
+            return
         try:
-            resp = requests.post(self.webhook_url, json=payload, timeout=10)
+            resp = requests.post(url, json=payload, timeout=10)
             resp.raise_for_status()
         except Exception as e:
             print(f"Discord notification failed: {e}")
