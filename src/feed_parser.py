@@ -1,8 +1,21 @@
+import html
+import re
 import feedparser
 import yaml
 import hashlib
 from datetime import datetime, timezone, timedelta
 from dateutil import parser as date_parser
+
+_TAG_RE = re.compile(r"<[^>]+>")
+_WS_RE = re.compile(r"\s+")
+
+
+def _strip_html(s):
+    if not s:
+        return ""
+    s = _TAG_RE.sub("", s)
+    s = html.unescape(s)
+    return _WS_RE.sub(" ", s).strip()
 
 # タイムゾーン略語の定義（PST, PDT, EST, EDT, JST など）
 TZINFOS = {
@@ -23,7 +36,7 @@ class FeedParser:
     def get_feeds(self):
         return self.config.get("feeds", [])
 
-    def fetch(self, feed_config, limit=5):
+    def fetch(self, feed_config, limit=30):
         entries = []
         try:
             parsed = feedparser.parse(feed_config["url"])
@@ -45,9 +58,9 @@ class FeedParser:
 
                 entries.append({
                     "id": unique_id,
-                    "title": entry.get("title", "No title"),
+                    "title": _strip_html(entry.get("title", "No title")),
                     "link": entry.get("link", ""),
-                    "summary": entry.get("summary", "")[:500],  # 長すぎる場合カット
+                    "summary": _strip_html(entry.get("summary", ""))[:500],
                     "published": published or datetime.now(),
                 })
 
