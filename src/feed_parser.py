@@ -8,6 +8,11 @@ from dateutil import parser as date_parser
 
 _TAG_RE = re.compile(r"<[^>]+>")
 _WS_RE = re.compile(r"\s+")
+# RSS 配信でよくある「本文の後ろに引っ付く定型文」。この位置以降を summary から切り落とす。
+_BOILERPLATE_RE = re.compile(
+    r"(Related Posts?\s*:|The post\s+.+?\s+first appeared on|Continue reading|Read\s+[Mm]ore|関連記事[：:]|続きを読む)",
+    re.IGNORECASE | re.DOTALL,
+)
 
 
 def _strip_html(s):
@@ -16,6 +21,16 @@ def _strip_html(s):
     s = _TAG_RE.sub("", s)
     s = html.unescape(s)
     return _WS_RE.sub(" ", s).strip()
+
+
+def _trim_boilerplate(s):
+    """RSS の定型ボイラープレート (Related Posts, 関連記事 ...) 以降をカット。"""
+    if not s:
+        return s
+    m = _BOILERPLATE_RE.search(s)
+    if m:
+        s = s[: m.start()].rstrip(" \t　。.,，、;:：")
+    return s
 
 # タイムゾーン略語の定義（PST, PDT, EST, EDT, JST など）
 TZINFOS = {
@@ -60,7 +75,7 @@ class FeedParser:
                     "id": unique_id,
                     "title": _strip_html(entry.get("title", "No title")),
                     "link": entry.get("link", ""),
-                    "summary": _strip_html(entry.get("summary", ""))[:500],
+                    "summary": _trim_boilerplate(_strip_html(entry.get("summary", "")))[:1000],
                     "published": published or datetime.now(),
                 })
 

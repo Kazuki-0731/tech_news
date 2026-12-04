@@ -2,6 +2,25 @@ import os
 import requests
 from datetime import datetime
 
+_SENT_ENDINGS = ("。", "！", "？", ".", "!", "?")
+
+
+def _truncate_at_sentence(text, limit):
+    """limit 文字以内に収まるように文の区切りで切る。収まるなら無変更。"""
+    if not text or len(text) <= limit:
+        return text
+    head = text[:limit]
+    # 文末記号のうち、全体の半分を超える位置にある一番後ろのものを採用
+    best = -1
+    for sep in _SENT_ENDINGS:
+        idx = head.rfind(sep)
+        if idx > best:
+            best = idx
+    if best > limit * 0.5:
+        return head[: best + 1]
+    return head.rstrip() + "…"
+
+
 class DiscordNotifier:
     def __init__(self):
         self.webhook_url = os.environ.get("DISCORD_WEBHOOK_URL")
@@ -30,7 +49,7 @@ class DiscordNotifier:
     def _send_single(self, entry, is_priority=False):
         color = 0xFF0000 if is_priority else 0x00FF00  # 赤 or 緑
 
-        description = entry["summary"][:300] if entry["summary"] else ""
+        description = _truncate_at_sentence(entry["summary"] or "", 700)
 
         fields = [
             {"name": "Source", "value": entry["feed_name"], "inline": True},
