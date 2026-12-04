@@ -1,7 +1,8 @@
 feeds:
   # 脆弱性全般
-  - name: "NVD"
-    url: "https://nvd.nist.gov/feeds/xml/cve/misc/nvd-rss.xml"
+  # NVD の RSS (nvd-rss.xml) は 2024 頃に廃止。CISA Advisories を代替に使用。
+  - name: "CISA Advisories"
+    url: "https://www.cisa.gov/cybersecurity-advisories/all.xml"
     category: "cve"
 
   - name: "JPCERT/CC"
@@ -12,10 +13,7 @@ feeds:
     url: "https://www.ipa.go.jp/security/rss/alert.rdf"
     category: "security"
 
-  # GitHub Security Advisories（全般）
-  - name: "GitHub Advisory (All)"
-    url: "https://github.com/advisories.atom"
-    category: "package"
+  # GitHub Advisory (All) の atom は 2026年時点で 406 返却につき無効化。
 
   # 言語・エコシステム別セキュリティ
   - name: "Node.js Security Releases"
@@ -48,6 +46,38 @@ feeds:
   - name: "窓の杜 (Impress Watch)"
     url: "https://forest.watch.impress.co.jp/data/rss/1.0/wf/feed.rdf"
     category: "security"
+
+  # 海外セキュリティメディア
+  - name: "The Hacker News"
+    url: "https://feeds.feedburner.com/TheHackersNews"
+    category: "security"
+
+  - name: "Security Online"
+    url: "https://securityonline.info/feed/"
+    category: "security"
+
+  # 日本のセキュリティ情報
+  - name: "JC3 (日本サイバー犯罪対策センター)"
+    url: "https://www.jc3.or.jp/news/atom.xml"
+    category: "security"
+
+  - name: "JPCERT/CC Blog"
+    url: "https://blogs.jpcert.or.jp/ja/atom.xml"
+    category: "security"
+
+  - name: "piyolog"
+    url: "https://piyolog.hatenadiary.jp/feed"
+    category: "security"
+
+  # /security-measures-lab/feed/ はコメント専用の空フィード。サイト全体フィードを使う。
+  - name: "Rocket-boys セキュリティ対策ラボ"
+    url: "https://rocket-boys.co.jp/feed/"
+    category: "security"
+
+  # AI系ニュース
+  - name: "ITmedia AI+"
+    url: "https://rss.itmedia.co.jp/rss/2.0/aiplus.xml"
+    category: "general"
 
   # 技術ニュース（補助）
   - name: "Hacker News (Top)"
