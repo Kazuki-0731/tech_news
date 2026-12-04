@@ -8,6 +8,7 @@ from feed_parser import FeedParser
 from filter_engine import FilterEngine, load_user_stack
 from notifier import DiscordNotifier
 from db import SeenDB
+from translator import translate_entry
 
 # .envファイルから環境変数を読み込み
 load_dotenv()
@@ -74,6 +75,10 @@ def main():
         logger.info(f"Found {len(new_entries)} new entries")
         # 優先度でソート
         new_entries.sort(key=lambda x: x["priority"], reverse=True)
+        # Discord送信対象 (priority>=8) のみ日本語化 (API呼び出し節約)
+        for e in new_entries:
+            if e["priority"] >= 8:
+                translate_entry(e)
         notifier.send_batch(new_entries)
     else:
         logger.info("No new entries")

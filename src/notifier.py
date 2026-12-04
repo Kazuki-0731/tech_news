@@ -32,16 +32,20 @@ class DiscordNotifier:
 
         description = entry["summary"][:300] if entry["summary"] else ""
 
+        fields = [
+            {"name": "Source", "value": entry["feed_name"], "inline": True},
+            {"name": "Category", "value": entry["category"], "inline": True},
+            {"name": "Matched", "value": ", ".join(entry["matched_keywords"][:5]), "inline": False},
+        ]
+        if entry.get("title_original"):
+            fields.append({"name": "原題", "value": entry["title_original"][:200], "inline": False})
+
         embed = {
             "title": f"{'🚨 ' if is_priority else ''}{entry['title'][:200]}",
             "url": entry["link"],
             "description": description[:2000],  # Discord limit
             "color": color,
-            "fields": [
-                {"name": "Source", "value": entry["feed_name"], "inline": True},
-                {"name": "Category", "value": entry["category"], "inline": True},
-                {"name": "Matched", "value": ", ".join(entry["matched_keywords"][:5]), "inline": False}
-            ],
+            "fields": fields,
             "timestamp": entry["published"].isoformat() if entry["published"] else None
         }
 
