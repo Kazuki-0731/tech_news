@@ -5,6 +5,26 @@ from pathlib import Path
 
 import yaml
 
+# tech ニュースでは Windows を対象にしない。PowerShell 由来の windows も正向かない。
+_TECH_STACK_IGNORE = {"windows", "powershell"}
+_PLATFORM_TERMS = (
+    "macos", "mac os", "macbook", "imac", "os x", "osx", "darwin", "ipados",
+    "iphone", "ipad", "ios", "apple watch", "android",
+    "マックブック", "アイフォン", "アイフォーン", "アイホン", "アイパッド", "アンドロイド",
+)
+_WINDOWS_TERMS = ("windows", "win32", "win64", "ウィンドウズ")
+
+
+def term_in_text(text, term):
+    """英数字の語は語境界で探す。java が javascript にマッチしないようにする。"""
+    term = (term or "").lower()
+    if not term:
+        return False
+    if re.search(r"[a-z0-9]", term):
+        pattern = r"(?<![a-z0-9])" + re.escape(term) + r"(?![a-z])"
+        return re.search(pattern, text) is not None
+    return term in text
+
 # categoryごとの、ユーザースタックの縛り対象になるキーワード群。
 # （filters.yaml の include_keywords のうち「言語・エコシステム・プラットフォーム」名のみ）
 _STACK_SCOPED_KEYWORDS = {
@@ -160,9 +180,14 @@ class FilterEngine:
                 if kw not in [k.lower() for k in matched_keywords]:
                     matched_keywords.append(f"severity:{kw}")
 
-        # tech はフィード選定自体が対象なので、キーワードがなくても通す
-        if category == "tech" and not matched_keywords:
-            matched_keywords.append("category:tech")
+        # tech は macOS / Android / iOS、または GitHub の技術だけ通す。Windows 単体は落とす。
+        if category == "tech":
+            labels = self._tech_interest(text)
+            if not labels:
+                return {"passed": False, "priority": 0, "matched_keywords": []}
+            for label in labels:
+                if label not in matched_keywords:
+                    matched_keywords.append(label)
 
         # security/cveカテゴリもキーワードマッチが必要
         if category in ["security", "cve"] and not matched_keywords:
@@ -204,10 +229,31 @@ class FilterEngine:
         # matched_keywords にはなくても、本文中にユーザー技術/OSキーワードがあれば通す
         # （例: "critical RCE" だけがマッチしても本文に "python" があれば技術特定済み）
         for kw in self.user_tech:
-            if kw in text:
+            if term_in_text(text, kw):
                 return True
         for kw in self.os_keywords:
-            if kw in text:
+            if term_in_text(text, kw):
                 return True
 
         return False
+
+    def _tech_interest(self, text):
+        """対象なら見出し用ラベル、対象外なら空。Windows だけでプラットフォームが無い記事は対象外。"""
+        platforms = [term for term in _PLATFORM_TERMS if term_in_text(text, term)]
+        stack = []
+        if self.user_tech is not None:
+            for kw in sorted(self.user_tech):
+                if kw in _TECH_STACK_IGNORE:
+                    continue
+                if term_in_text(text, kw):
+                    stack.append(kw)
+        if term_in_text(text, "windows") or any(term_in_text(text, term) for term in _WINDOWS_TERMS):
+            if not platforms:
+                return []
+        if not platforms and not stack:
+            return []
+        labels = []
+        if platforms:
+            labels.append(f"platform:{platforms[0]}")
+        labels.extend(stack[:5])
+        return labels

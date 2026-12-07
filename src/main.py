@@ -53,8 +53,15 @@ def _check_feeds(parser, filter_engine, db):
                 continue
             entry["priority"] = result["priority"]
             entry["matched_keywords"] = result["matched_keywords"]
+            duplicate_of = db.find_duplicate(entry, now)
+            if duplicate_of:
+                db.remember(entry, enqueue=False)
+                db.index_news(entry, "duplicate", duplicate_of=duplicate_of)
+                logger.info(f"Duplicate of {duplicate_of}: {entry['title'][:80]}")
+                continue
             notify = is_notifiable(entry)
             db.remember(entry, enqueue=notify)
+            db.index_news(entry, "queued" if notify else "skipped")
             if notify:
                 queued += 1
         db.mark_fetched(feed["name"], now)
@@ -62,7 +69,7 @@ def _check_feeds(parser, filter_engine, db):
     return checked, queued
 
 
-def _deliver_one(db, notifier):
+def _deliver_one(db, notifier, filter_engine):
     """キューから 1 件だけ送る。間隔か件数の上限に達していれば送らない。"""
     now = datetime.now(timezone.utc)
     waiting = db.queue_size()
@@ -78,15 +85,30 @@ def _deliver_one(db, notifier):
         logger.info(f"Holding for window outbox={waiting}")
         return
 
-    entry = db.pop_outbox()
-    if entry is None:
-        logger.info("Outbox empty")
+    while True:
+        entry = db.pop_outbox()
+        if entry is None:
+            logger.info("Outbox empty")
+            return
+        result = filter_engine.evaluate(entry)
+        entry["priority"] = result["priority"]
+        entry["matched_keywords"] = result["matched_keywords"]
+        if not result["passed"] or not is_notifiable(entry):
+            db.index_news(entry, "dropped")
+            logger.info(f"Dropped out of scope: {entry.get('title', '')[:80]}")
+            continue
+        duplicate_of = db.find_duplicate(entry, now, dispositions=("delivered",))
+        if duplicate_of:
+            db.index_news(entry, "duplicate", duplicate_of=duplicate_of)
+            logger.info(f"Dropped duplicate of {duplicate_of}: {entry.get('title', '')[:80]}")
+            continue
+        if entry.get("priority", 0) >= 8:
+            translate_entry(entry)
+        notifier.send_batch([entry])
+        db.record_post(now)
+        db.index_news(entry, "delivered")
+        logger.info(f"Delivered outbox={db.queue_size()} title={entry.get('title', '')[:80]}")
         return
-    if entry.get("priority", 0) >= 8:
-        translate_entry(entry)
-    notifier.send_batch([entry])
-    db.record_post(now)
-    logger.info(f"Delivered outbox={db.queue_size()} title={entry.get('title', '')[:80]}")
 
 
 def main():
@@ -117,7 +139,7 @@ def main():
         logger.info("Starting feed check...")
         checked, queued = _check_feeds(parser, filter_engine, db)
         logger.info(f"Checked {checked} feeds, queued {queued}, outbox {db.queue_size()}")
-        _deliver_one(db, notifier)
+        _deliver_one(db, notifier, filter_engine)
         db.cleanup(days=30)
         logger.info("Done")
     finally:

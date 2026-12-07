@@ -29,9 +29,15 @@ LANG_TO_KEYWORDS = {
     "Go":           ["go", "golang"],
     "Rust":         ["rust", "cargo"],
     "C++":          ["c++", "cpp"],
-    "C":            ["c"],
+    # "c" の1文字は本文のどこにでもマッチするので入れない。
+    "C":            [],
+    "C#":           ["csharp", "dotnet"],
+    "Objective-C":  ["objective-c", "ios"],
+    "Vue":          ["vue", "javascript"],
+    "Jupyter Notebook": ["python", "jupyter"],
     "Shell":        ["bash", "shell", "zsh"],
-    "PowerShell":   ["powershell", "windows"],
+    # Windows 自体は tech ニュースの対象外。PowerShell 名だけ残す。
+    "PowerShell":   ["powershell"],
     "Dockerfile":   ["docker", "container"],
     "HCL":          [],  # Terraform — no direct security feed
     "HTML":         [],
@@ -76,11 +82,12 @@ def detect_keywords(repos):
     for repo in repos:
         seen_langs = set()
         pl = repo.get("primaryLanguage") or {}
-        pl_name = pl.get("name")
+        pl_name = pl.get("name") or (pl.get("node") or {}).get("name")
         if pl_name:
             seen_langs.add(pl_name)
         for lang_entry in repo.get("languages") or []:
-            name = (lang_entry or {}).get("name")
+            entry = lang_entry or {}
+            name = entry.get("name") or (entry.get("node") or {}).get("name")
             if name:
                 seen_langs.add(name)
 
