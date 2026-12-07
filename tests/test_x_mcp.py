@@ -29,6 +29,8 @@ class _Session:
 
     def post(self, url, json=None, data=None, headers=None, auth=None, timeout=None, stream=None):
         self.calls.append({"url": url, "json": json, "data": data, "headers": headers})
+        if str(url).endswith("/likes"):
+            return _Response(200, {"data": {"liked": True}})
         method = (json or {}).get("method")
         if url.endswith("/oauth2/token"):
             method = "refresh"
@@ -67,11 +69,16 @@ class XMcpTests(unittest.TestCase):
             path.write_text(json.dumps(_credentials(int(time.time()))))
             poster = XPoster(credentials_path=path, client_secret="secret", session=_Session(routes))
             self.assertEqual(poster.post("hello"), "2129878433006035116")
-            call = poster._session.calls[-1]
-            self.assertEqual(call["json"]["params"]["name"], "create_posts")
+            call = next(
+                item for item in poster._session.calls
+                if (item.get("json") or {}).get("method") == "tools/call"
+                and item["json"]["params"]["name"] == "create_posts"
+            )
             self.assertEqual(call["json"]["params"]["arguments"]["text"], "hello")
             self.assertEqual(call["headers"]["Authorization"], "Bearer access-old")
             self.assertEqual(call["headers"]["Mcp-Session-Id"], "s1")
+            like = next(item for item in poster._session.calls if str(item["url"]).endswith("/likes"))
+            self.assertEqual(like["json"], {"tweet_id": "2129878433006035116"})
 
     def test_expired_token_is_refreshed_before_post(self):
         routes = {

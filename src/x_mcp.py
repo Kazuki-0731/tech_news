@@ -45,7 +45,43 @@ class XPoster:
         post_id = _post_id(result)
         if not post_id:
             raise RuntimeError("X MCP create_posts returned no post id")
+        try:
+            self.like(post_id)
+        except Exception as exc:
+            print(f"X like failed: id={post_id} {exc}")
         return post_id
+
+    def like(self, post_id):
+        user_id = self._user_id()
+        self._like(user_id, post_id)
+        print(f"Liked on X: id={post_id}")
+
+    def _user_id(self):
+        result = self._tool("get_users_me", {})
+        user_id = _snowflake(_find_key(_content_json(result), "id"))
+        if not user_id:
+            raise RuntimeError("X MCP get_users_me returned no user id")
+        return user_id
+
+    def _like(self, user_id, post_id, refreshed=False):
+        token = self._access_token()
+        try:
+            response = self._session.post(
+                f"https://api.x.com/2/users/{user_id}/likes",
+                json={"tweet_id": str(post_id)},
+                headers={
+                    "Authorization": f"Bearer {token}",
+                    "Content-Type": "application/json",
+                },
+                timeout=(10, 30),
+            )
+        except requests.RequestException as exc:
+            raise RuntimeError(f"X like failed: {exc.__class__.__name__}") from exc
+        if response.status_code == 401 and not refreshed:
+            self._refresh(force=True)
+            return self._like(user_id, post_id, refreshed=True)
+        if response.status_code >= 400:
+            raise RuntimeError(_http_error(response, "X like"))
 
     def username(self):
         result = self._tool("get_users_me", {})
@@ -125,7 +161,7 @@ class XPoster:
             if response.status_code == 401:
                 raise XAuthError("X MCP unauthorized")
             if response.status_code >= 400:
-                raise RuntimeError(_http_error(response))
+                raise RuntimeError(_http_error(response, "X MCP"))
             session_id = response.headers.get("Mcp-Session-Id")
             if session_id:
                 self._mcp_session_id = session_id
@@ -362,7 +398,7 @@ def _tool_error(result):
     return f"X MCP tool error: {text}"[:200]
 
 
-def _http_error(response):
+def _http_error(response, what):
     detail = ""
     try:
         body = json.loads(response.content.decode() or "{}")
@@ -373,7 +409,7 @@ def _http_error(response):
         if not detail and isinstance(body.get("error"), str):
             detail = body["error"]
     suffix = f": {detail}" if detail else ""
-    return f"X MCP HTTP {response.status_code}{suffix}"[:200]
+    return f"{what} HTTP {response.status_code}{suffix}"[:200]
 
 
 class _EmptyStream(RuntimeError):
