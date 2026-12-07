@@ -3,6 +3,9 @@ import requests
 from datetime import datetime
 
 _SENT_ENDINGS = ("。", "！", "？", ".", "!", "?")
+# X は URL を t.co の 23 文字として数える。
+_X_URL_WEIGHT = 23
+_X_LIMIT = 280
 
 # カテゴリ → 送信チャンネル。該当しないカテゴリは tech-news に流す。
 _SECURITY_CATEGORIES = {"cve", "security", "package", "os"}
@@ -21,7 +24,49 @@ def _truncate_at_sentence(text, limit):
             best = idx
     if best > limit * 0.5:
         return head[: best + 1]
-    return head.rstrip() + "…"
+    if limit == 1:
+        return "…"
+    return head[: limit - 1].rstrip() + "…"
+
+
+def compose_tweet(title, summary, link):
+    """Discord と同じくタイトル、概要、URL。長い概要は文の区切りで切る。"""
+    title = " ".join((title or "").split())
+    summary = " ".join((summary or "").split())
+    link = (link or "").strip()
+    sep = "\n\n"
+    body_budget = _X_LIMIT - (_X_URL_WEIGHT + len(sep) if link else 0)
+
+    if summary:
+        summary_budget = body_budget - len(title) - len(sep)
+        if summary_budget >= 1:
+            summary = _truncate_at_sentence(summary, summary_budget)
+            body = f"{title}{sep}{summary}" if summary else _truncate_at_sentence(title, body_budget)
+        else:
+            body = _truncate_at_sentence(title, body_budget)
+    else:
+        body = _truncate_at_sentence(title, body_budget)
+
+    if link:
+        return f"{body}{sep}{link}"
+    return body
+
+
+def _x_client():
+    keys = {
+        "consumer_key": os.environ.get("TWITTER_API_KEY"),
+        "consumer_secret": os.environ.get("TWITTER_API_SECRET"),
+        "access_token": os.environ.get("TWITTER_ACCESS_TOKEN"),
+        "access_token_secret": os.environ.get("TWITTER_ACCESS_TOKEN_SECRET"),
+    }
+    if not all(keys.values()):
+        return None
+    try:
+        import tweepy
+    except ImportError:
+        print("X posting skipped: tweepy is not installed")
+        return None
+    return tweepy.Client(**keys)
 
 
 class DiscordNotifier:
@@ -32,6 +77,7 @@ class DiscordNotifier:
             or os.environ.get("DISCORD_WEBHOOK_URL")
         )
         self.webhook_tech = os.environ.get("DISCORD_WEBHOOK_URL_TECH")
+        self._x = _x_client()
 
     def _webhook_for(self, entry):
         if entry.get("category") in _SECURITY_CATEGORIES:
@@ -66,8 +112,9 @@ class DiscordNotifier:
             webhook, kind = self._webhook_for(entry)
             if not webhook:
                 print(f"No webhook configured for {kind}: {entry['title'][:60]}")
-                continue
-            self._send_single(entry, webhook_url=webhook, is_priority=(entry["priority"] >= 8))
+            else:
+                self._send_single(entry, webhook_url=webhook, is_priority=(entry["priority"] >= 8))
+            self._post_to_x(entry)
 
     def _send_single(self, entry, webhook_url=None, is_priority=False):
         color = 0xFF0000 if is_priority else 0x00FF00  # 赤 or 緑
@@ -121,3 +168,15 @@ class DiscordNotifier:
             resp.raise_for_status()
         except Exception as e:
             print(f"Discord notification failed: {e}")
+
+    def _post_to_x(self, entry):
+        if self._x is None:
+            print(f"X posting skipped (no credentials): {entry['title'][:60]}")
+            return
+        text = compose_tweet(entry.get("title", ""), entry.get("summary", ""), entry.get("link", ""))
+        try:
+            response = self._x.create_tweet(text=text, user_auth=True)
+            tweet_id = response.data["id"]
+            print(f"Posted to X: id={tweet_id} title={entry['title'][:60]}")
+        except Exception as e:
+            print(f"X post failed: {e}")
