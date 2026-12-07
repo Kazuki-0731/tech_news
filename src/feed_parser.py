@@ -1,5 +1,6 @@
 import html
 import re
+import socket
 import feedparser
 import yaml
 import hashlib
@@ -53,6 +54,9 @@ class FeedParser:
 
     def fetch(self, feed_config, limit=30):
         entries = []
+        previous_timeout = socket.getdefaulttimeout()
+        # 1 サイトの応答待ちで、毎分の実行が何分も止まらないようにする。
+        socket.setdefaulttimeout(10)
         try:
             parsed = feedparser.parse(feed_config["url"])
 
@@ -81,5 +85,7 @@ class FeedParser:
 
         except Exception as e:
             print(f"Error fetching {feed_config['name']}: {e}")
+        finally:
+            socket.setdefaulttimeout(previous_timeout)
 
         return entries

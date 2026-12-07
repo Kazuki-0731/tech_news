@@ -12,6 +12,7 @@ ENV/
 data/*.db
 data/*.db-journal
 data/*.db.backup*
+data/*.lock
 
 # ログファイル
 logs/*.log

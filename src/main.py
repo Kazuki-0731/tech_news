@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
+import fcntl
 import logging
 from pathlib import Path
-from datetime import datetime
+from datetime import datetime, timezone
 from dotenv import load_dotenv
 
 from feed_parser import FeedParser
 from filter_engine import FilterEngine, load_user_stack
-from notifier import DiscordNotifier
+from notifier import DiscordNotifier, is_notifiable
 from db import SeenDB
+from pacing import POST_WINDOW, feed_interval, is_fetch_due, post_block_reason
 from translator import translate_entry
 
 # .envファイルから環境変数を読み込み
@@ -26,67 +28,101 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-def main():
-    base_dir = Path(__file__).parent.parent
-
-    # 初期化
-    parser = FeedParser(base_dir / "config" / "feeds.yaml")
-    user_stack = load_user_stack(default_path=base_dir / "config" / "user_stack.yaml")
-    filter_engine = FilterEngine(base_dir / "config" / "filters.yaml", user_stack=user_stack)
-    db = SeenDB(base_dir / "data" / "seen.db")
-    notifier = DiscordNotifier()
-
-    if user_stack is not None:
-        tech = user_stack.get("tech_keywords", [])
-        logger.info(f"User stack filter enabled: {len(tech)} keywords ({', '.join(tech[:8])}{'...' if len(tech) > 8 else ''})")
-    else:
-        logger.info("User stack filter disabled (no config) — delivering all configured keywords")
-
-    logger.info("Starting feed check...")
-
-    new_entries = []
+def _check_feeds(parser, filter_engine, db):
+    """期限が来たフィードだけ取得し、通知対象をキューに積む。"""
+    now = datetime.now(timezone.utc)
+    checked = 0
+    queued = 0
 
     for feed in parser.get_feeds():
         if not feed.get("enabled", True):
             continue
+        interval = feed_interval(feed)
+        if not is_fetch_due(db.last_fetched(feed["name"]), now, interval):
+            continue
 
+        checked += 1
         logger.info(f"Fetching: {feed['name']}")
-        entries = parser.fetch(feed)
-
-        for entry in entries:
-            # 既読チェック
+        for entry in parser.fetch(feed):
             if db.is_seen(entry["id"]):
                 continue
-
-            # フィルタリング
             entry["category"] = feed["category"]
             entry["feed_name"] = feed["name"]
-
             result = filter_engine.evaluate(entry)
+            if not result["passed"]:
+                continue
+            entry["priority"] = result["priority"]
+            entry["matched_keywords"] = result["matched_keywords"]
+            notify = is_notifiable(entry)
+            db.remember(entry, enqueue=notify)
+            if notify:
+                queued += 1
+        db.mark_fetched(feed["name"], now)
 
-            if result["passed"]:
-                entry["priority"] = result["priority"]
-                entry["matched_keywords"] = result["matched_keywords"]
-                new_entries.append(entry)
-                db.mark_seen(entry["id"])
+    return checked, queued
 
-    # 通知
-    if new_entries:
-        logger.info(f"Found {len(new_entries)} new entries")
-        # 優先度でソート
-        new_entries.sort(key=lambda x: x["priority"], reverse=True)
-        # Discord送信対象 (priority>=8) のみ日本語化 (API呼び出し節約)
-        for e in new_entries:
-            if e["priority"] >= 8:
-                translate_entry(e)
-        notifier.send_batch(new_entries)
-    else:
-        logger.info("No new entries")
 
-    # 古いレコードの掃除（30日以上前）
-    db.cleanup(days=30)
+def _deliver_one(db, notifier):
+    """キューから 1 件だけ送る。間隔か件数の上限に達していれば送らない。"""
+    now = datetime.now(timezone.utc)
+    waiting = db.queue_size()
+    if waiting == 0:
+        logger.info("Outbox empty")
+        return
 
-    logger.info("Done")
+    reason = post_block_reason(db.recent_posts(now - POST_WINDOW), now)
+    if reason == "gap":
+        logger.info(f"Holding for gap outbox={waiting}")
+        return
+    if reason == "window":
+        logger.info(f"Holding for window outbox={waiting}")
+        return
+
+    entry = db.pop_outbox()
+    if entry is None:
+        logger.info("Outbox empty")
+        return
+    if entry.get("priority", 0) >= 8:
+        translate_entry(entry)
+    notifier.send_batch([entry])
+    db.record_post(now)
+    logger.info(f"Delivered outbox={db.queue_size()} title={entry.get('title', '')[:80]}")
+
+
+def main():
+    base_dir = Path(__file__).parent.parent
+    lock_path = base_dir / "data" / "run.lock"
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    lock_file = open(lock_path, "a")
+    try:
+        fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        lock_file.close()
+        logger.info("Previous run still active")
+        return
+
+    try:
+        parser = FeedParser(base_dir / "config" / "feeds.yaml")
+        user_stack = load_user_stack(default_path=base_dir / "config" / "user_stack.yaml")
+        filter_engine = FilterEngine(base_dir / "config" / "filters.yaml", user_stack=user_stack)
+        db = SeenDB(base_dir / "data" / "seen.db")
+        notifier = DiscordNotifier()
+
+        if user_stack is not None:
+            tech = user_stack.get("tech_keywords", [])
+            logger.info(f"User stack filter enabled: {len(tech)} keywords ({', '.join(tech[:8])}{'...' if len(tech) > 8 else ''})")
+        else:
+            logger.info("User stack filter disabled (no config) — delivering all configured keywords")
+
+        logger.info("Starting feed check...")
+        checked, queued = _check_feeds(parser, filter_engine, db)
+        logger.info(f"Checked {checked} feeds, queued {queued}, outbox {db.queue_size()}")
+        _deliver_one(db, notifier)
+        db.cleanup(days=30)
+        logger.info("Done")
+    finally:
+        fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+        lock_file.close()
 
 if __name__ == "__main__":
     main()

@@ -52,6 +52,13 @@ def compose_tweet(title, summary, link):
     return body
 
 
+def is_notifiable(entry):
+    """security 系は priority 8 以上だけ送る。それ以外はフィルタ通過分を送る。"""
+    if entry.get("category") in _SECURITY_CATEGORIES:
+        return (entry.get("priority") or 0) >= 8
+    return True
+
+
 def _x_poster():
     """有料 API ではなく、grok が保存した X ユーザー許可で投稿する。"""
     from x_mcp import XPoster
@@ -79,19 +86,19 @@ class DiscordNotifier:
 
     def send_batch(self, entries, batch_size=5):
         """category でチャンネル振り分け:
-          - security カテゴリ: priority >= 8 のみ (従来挙動)
-          - tech カテゴリ (mobile/general): filter 通過を全件 (priority >= 5)"""
+          - security 系 (cve/security/package/os): priority >= 8 のみ
+          - それ以外: フィルタを通過したものを全部"""
         security_items = [
             e for e in entries
-            if e.get("category") in _SECURITY_CATEGORIES and e["priority"] >= 8
+            if e.get("category") in _SECURITY_CATEGORIES and is_notifiable(e)
         ]
         tech_items = [
             e for e in entries
-            if e.get("category") not in _SECURITY_CATEGORIES
+            if e.get("category") not in _SECURITY_CATEGORIES and is_notifiable(e)
         ]
         security_skipped = sum(
             1 for e in entries
-            if e.get("category") in _SECURITY_CATEGORIES and e["priority"] < 8
+            if e.get("category") in _SECURITY_CATEGORIES and not is_notifiable(e)
         )
 
         if security_items:
