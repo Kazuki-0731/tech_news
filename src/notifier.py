@@ -172,3 +172,22 @@ class DiscordNotifier:
             print(f"Posted to X: id={tweet_id} title={entry['title'][:60]}")
         except Exception as e:
             print(f"X post failed: {e}")
+            self._notify_x_failure(entry, e)
+
+    def _notify_x_failure(self, entry, error):
+        webhook, kind = self._webhook_for(entry)
+        if not webhook:
+            print(f"X failure has no Discord webhook for {kind}: {entry['title'][:60]}")
+            return
+        detail = " ".join(str(error).split())[:500]
+        self._post(
+            {
+                "content": (
+                    "Xへの投稿に失敗しました\n"
+                    f"{entry.get('title', '')[:200]}\n"
+                    f"{detail}\n"
+                    f"{entry.get('link', '')}"
+                )
+            },
+            webhook_url=webhook,
+        )
