@@ -52,21 +52,14 @@ def compose_tweet(title, summary, link):
     return body
 
 
-def _x_client():
-    keys = {
-        "consumer_key": os.environ.get("TWITTER_API_KEY"),
-        "consumer_secret": os.environ.get("TWITTER_API_SECRET"),
-        "access_token": os.environ.get("TWITTER_ACCESS_TOKEN"),
-        "access_token_secret": os.environ.get("TWITTER_ACCESS_TOKEN_SECRET"),
-    }
-    if not all(keys.values()):
+def _x_poster():
+    """有料 API ではなく、grok が保存した X ユーザー許可で投稿する。"""
+    from x_mcp import XPoster
+
+    poster = XPoster()
+    if not poster.available():
         return None
-    try:
-        import tweepy
-    except ImportError:
-        print("X posting skipped: tweepy is not installed")
-        return None
-    return tweepy.Client(**keys)
+    return poster
 
 
 class DiscordNotifier:
@@ -77,7 +70,7 @@ class DiscordNotifier:
             or os.environ.get("DISCORD_WEBHOOK_URL")
         )
         self.webhook_tech = os.environ.get("DISCORD_WEBHOOK_URL_TECH")
-        self._x = _x_client()
+        self._x = _x_poster()
 
     def _webhook_for(self, entry):
         if entry.get("category") in _SECURITY_CATEGORIES:
@@ -175,8 +168,7 @@ class DiscordNotifier:
             return
         text = compose_tweet(entry.get("title", ""), entry.get("summary", ""), entry.get("link", ""))
         try:
-            response = self._x.create_tweet(text=text, user_auth=True)
-            tweet_id = response.data["id"]
+            tweet_id = self._x.post(text)
             print(f"Posted to X: id={tweet_id} title={entry['title'][:60]}")
         except Exception as e:
             print(f"X post failed: {e}")
