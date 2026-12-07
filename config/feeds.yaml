@@ -45,7 +45,7 @@ feeds:
     url: "https://ubuntu.com/security/notices/rss.xml"
     category: "os"
 
-  # 日本の技術ニュース。Windows は除外。macOS / Android / iOS と GitHub の技術が対象。
+  # 日本の技術ニュース。Windows は除外。macOS / Android / iOS、GitHub の技術、Linux のセキュリティが対象。
   - name: "窓の杜 (Impress Watch)"
     url: "https://forest.watch.impress.co.jp/data/rss/1.0/wf/feed.rdf"
     category: "tech"

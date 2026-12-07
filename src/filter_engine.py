@@ -13,6 +13,16 @@ _PLATFORM_TERMS = (
     "マックブック", "アイフォン", "アイフォーン", "アイホン", "アイパッド", "アンドロイド",
 )
 _WINDOWS_TERMS = ("windows", "win32", "win64", "ウィンドウズ")
+# 技術ニュースでも、Linux の脆弱性・セキュリティ記事は対象にする。
+_LINUX_TERMS = (
+    "linux", "ubuntu", "debian", "fedora", "redhat", "red hat", "rhel",
+    "centos", "arch linux", "rocky linux", "almalinux", "リナックス",
+)
+_LINUX_SECURITY_TERMS = (
+    "脆弱性", "脆弱", "vulnerability", "cve-", "セキュリティ", "security",
+    "深刻", "緊急", "ゼロデイ", "zero-day", "exploit", "rce",
+    "権限昇格", "privilege escalation",
+)
 
 
 def term_in_text(text, term):
@@ -180,7 +190,7 @@ class FilterEngine:
                 if kw not in [k.lower() for k in matched_keywords]:
                     matched_keywords.append(f"severity:{kw}")
 
-        # tech は macOS / Android / iOS、または GitHub の技術だけ通す。Windows 単体は落とす。
+        # tech は macOS / Android / iOS、GitHub の技術、Linux のセキュリティ記事を通す。Windows 単体は落とす。
         if category == "tech":
             labels = self._tech_interest(text)
             if not labels:
@@ -237,9 +247,15 @@ class FilterEngine:
 
         return False
 
+    def _is_linux_security(self, text):
+        if not any(term_in_text(text, term) for term in _LINUX_TERMS):
+            return False
+        return any(term_in_text(text, term) for term in _LINUX_SECURITY_TERMS)
+
     def _tech_interest(self, text):
         """対象なら見出し用ラベル、対象外なら空。Windows だけでプラットフォームが無い記事は対象外。"""
         platforms = [term for term in _PLATFORM_TERMS if term_in_text(text, term)]
+        linux_security = self._is_linux_security(text)
         stack = []
         if self.user_tech is not None:
             for kw in sorted(self.user_tech):
@@ -247,13 +263,15 @@ class FilterEngine:
                     continue
                 if term_in_text(text, kw):
                     stack.append(kw)
-        if term_in_text(text, "windows") or any(term_in_text(text, term) for term in _WINDOWS_TERMS):
-            if not platforms:
+        if any(term_in_text(text, term) for term in _WINDOWS_TERMS):
+            if not platforms and not linux_security:
                 return []
-        if not platforms and not stack:
+        if not platforms and not stack and not linux_security:
             return []
         labels = []
         if platforms:
             labels.append(f"platform:{platforms[0]}")
+        if linux_security:
+            labels.append("linux:security")
         labels.extend(stack[:5])
         return labels

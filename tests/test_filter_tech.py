@@ -52,6 +52,14 @@ class TechCategoryTests(unittest.TestCase):
         self.assertFalse(java_only.evaluate(_entry("JavaScriptの新しい構文"))["passed"])
         self.assertTrue(java_only.evaluate(_entry("Java 24を公開"))["passed"])
 
+    def test_linux_security_passes_and_linux_release_does_not(self):
+        self.assertTrue(self.platform_only.evaluate(_entry("Linuxカーネルに重大な脆弱性"))["passed"])
+        self.assertTrue(self.platform_only.evaluate(_entry(
+            "Ubuntuの権限昇格を許すsecurity update",
+            summary="CVE-2026-2000",
+        ))["passed"])
+        self.assertFalse(self.platform_only.evaluate(_entry("Ubuntu 26.04 LTSを公開"))["passed"])
+
     def test_ads_still_drop(self):
         result = self.engine.evaluate(_entry("広告 Pythonの新しいサービス"))
         self.assertFalse(result["passed"])
