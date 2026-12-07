@@ -49,7 +49,7 @@ class XPoster:
 
     def username(self):
         result = self._tool("get_users_me", {})
-        name = _find_key(result, "username")
+        name = _find_key(_content_json(result), "username")
         if not name:
             raise RuntimeError("X MCP get_users_me returned no username")
         return name

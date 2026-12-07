@@ -4,7 +4,7 @@ import time
 import unittest
 from pathlib import Path
 
-from x_mcp import XPoster, _expired, _post_id
+from x_mcp import XPoster, _content_json, _expired, _find_key, _post_id
 
 
 class _Response:
@@ -136,6 +136,9 @@ class XMcpTests(unittest.TestCase):
         self.assertFalse(_expired(fresh))
         self.assertTrue(_expired(stale))
         self.assertEqual(_post_id({"content": [{"text": json.dumps({"data": {"id": "1"}})}]}), None)
+        wrapped = {"content": [{"type": "text", "text": json.dumps({"data": {"id": "2129878433006035116", "username": "kz_developer"}})}]}
+        self.assertEqual(_find_key(_content_json(wrapped), "username"), "kz_developer")
+        self.assertEqual(_post_id(wrapped), "2129878433006035116")
 
 
 if __name__ == "__main__":
