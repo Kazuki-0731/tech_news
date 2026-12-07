@@ -11,10 +11,10 @@ RSS_INTERVAL = timedelta(minutes=5)
 HOURLY_INTERVAL = timedelta(hours=1)
 
 # 1 件送ったあと、次を送るまで空ける時間。
-MIN_POST_GAP = timedelta(seconds=90)
+MIN_POST_GAP = timedelta(seconds=120)
 # この時間内に送ってよい件数。1 分に 10 件のような連投を避ける。
 POST_WINDOW = timedelta(minutes=10)
-MAX_POSTS_PER_WINDOW = 6
+MAX_POSTS_PER_WINDOW = 5
 
 
 def feed_interval(feed):
