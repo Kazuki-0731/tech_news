@@ -160,6 +160,10 @@ class FilterEngine:
                 if kw not in [k.lower() for k in matched_keywords]:
                     matched_keywords.append(f"severity:{kw}")
 
+        # tech はフィード選定自体が対象なので、キーワードがなくても通す
+        if category == "tech" and not matched_keywords:
+            matched_keywords.append("category:tech")
+
         # security/cveカテゴリもキーワードマッチが必要
         if category in ["security", "cve"] and not matched_keywords:
             # キーワードなしでもCVEやsecurityという単語があれば通過

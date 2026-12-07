@@ -42,10 +42,62 @@ feeds:
     url: "https://ubuntu.com/security/notices/rss.xml"
     category: "os"
 
-  # 日本の技術ニュース
+  # 日本の技術ニュース（Xリスト「ITニュース」の tech 系。キーワードを問わず新着を配信）
   - name: "窓の杜 (Impress Watch)"
     url: "https://forest.watch.impress.co.jp/data/rss/1.0/wf/feed.rdf"
-    category: "security"
+    category: "tech"
+
+  - name: "Impress Watch"
+    url: "https://www.watch.impress.co.jp/data/rss/1.0/ipw/feed.rdf"
+    category: "tech"
+
+  - name: "INTERNET Watch"
+    url: "https://internet.watch.impress.co.jp/data/rss/1.0/iw/feed.rdf"
+    category: "tech"
+
+  - name: "ケータイ Watch"
+    url: "https://k-tai.watch.impress.co.jp/data/rss/1.0/ktw/feed.rdf"
+    category: "tech"
+
+  - name: "CNET Japan"
+    url: "https://feeds.japan.cnet.com/rss/cnet/all.rdf"
+    category: "tech"
+
+  - name: "ITmedia NEWS"
+    url: "https://rss.itmedia.co.jp/rss/2.0/news_bursts.xml"
+    category: "tech"
+
+  - name: "ITmedia Mobile"
+    url: "https://rss.itmedia.co.jp/rss/2.0/mobile.xml"
+    category: "tech"
+
+  - name: "ZDNET Japan"
+    url: "http://feeds.japan.zdnet.com/rss/zdnet/all.rdf"
+    category: "tech"
+
+  - name: "Gizmodo Japan"
+    url: "https://www.gizmodo.jp/feed/index.xml"
+    category: "tech"
+
+  - name: "IoT News"
+    url: "https://www.iotnews.jp/feed"
+    category: "tech"
+
+  - name: "日経クロステック IT"
+    url: "https://xtech.nikkei.com/rss/xtech-it.rdf"
+    category: "tech"
+
+  - name: "Seamless"
+    url: "https://shiropen.com/feed"
+    category: "tech"
+
+  - name: "DeNA Tech"
+    url: "https://engineering.dena.com/index.xml"
+    category: "tech"
+
+  - name: "Google Developers Japan"
+    url: "https://developers-jp.googleblog.com/feeds/posts/default"
+    category: "tech"
 
   # 海外セキュリティメディア
   - name: "The Hacker News"
@@ -77,7 +129,24 @@ feeds:
   # AI系ニュース
   - name: "ITmedia AI+"
     url: "https://rss.itmedia.co.jp/rss/2.0/aiplus.xml"
-    category: "general"
+    category: "tech"
+
+  # Xリスト「ITニュース」のセキュリティ系。公式アカウントで RSS が無いものは未追加。
+  - name: "S-Owl"
+    url: "https://sec-owl.hatenablog.com/feed"
+    category: "security"
+
+  - name: "Hackmanac"
+    url: "https://hackmanac.com/feed/"
+    category: "security"
+
+  - name: "Cyber Security News"
+    url: "https://cybersecuritynews.com/feed/"
+    category: "security"
+
+  - name: "JFrog Security Research"
+    url: "https://research.jfrog.com/vulnerabilities/rss.xml"
+    category: "security"
 
   # 技術ニュース（補助）
   - name: "Hacker News (Top)"
