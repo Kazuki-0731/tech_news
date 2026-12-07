@@ -4,7 +4,7 @@ import time
 import unittest
 from pathlib import Path
 
-from x_mcp import XPoster, _content_json, _expired, _find_key, _post_id
+from x_mcp import XPoster, _content_json, _expired, _find_key, _post_id, _read_payload
 
 
 class _Response:
@@ -132,6 +132,34 @@ class XMcpTests(unittest.TestCase):
             path.write_text(json.dumps(_credentials(int(time.time()))))
             poster = XPoster(credentials_path=path, client_secret="secret", session=Once())
             self.assertEqual(poster.post("hello"), "2129878433006035118")
+
+    def test_newline_in_post_body_still_returns_the_id(self):
+        # content[0].text の引用符は 54 桁目。本文の空行で SSE が割れても ID は手前にある。
+        prefix = '{"jsonrpc":"2.0","id":1,"result":{"content":[{"text":"'
+        self.assertEqual(len(prefix), 54)
+        body = (
+            "event: message\n"
+            "data: "
+            + prefix
+            + '{\\"data\\":{\\"id\\":\\"2130053371377909951\\",\\"text\\":\\"2026年12月のAndroid'
+            + "\n"
+            + "\n"
+            + "summary\"}]}}\n"
+            + "\n"
+        )
+
+        class Response:
+            headers = {"Content-Type": "text/event-stream"}
+            content = body.encode()
+
+            def iter_lines(self, decode_unicode=False):
+                for line in body.split("\n"):
+                    yield line
+
+            def close(self):
+                return None
+
+        self.assertEqual(_post_id(_read_payload(Response())), "2130053371377909951")
 
     def test_missing_credentials_are_unavailable(self):
         poster = XPoster(credentials_path="/tmp/does-not-exist-tech-news-mcp.json", client_secret="secret")

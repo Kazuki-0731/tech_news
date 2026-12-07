@@ -6,6 +6,7 @@
 
 import json
 import os
+import re
 import time
 from pathlib import Path
 
@@ -306,6 +307,10 @@ def _write_private(path, data):
     os.chmod(path, 0o600)
 
 
+# create_posts の content[0].text は 54 桁目から始まる。本文の生改行でここで JSON が切れる。
+_QUOTED_ID = re.compile(r'(?:\\*"|")id(?:\\*"|")\s*:\s*(?:\\*")(\d{15,})')
+
+
 def _read_payload(response):
     content_type = response.headers.get("Content-Type", "")
     if "text/event-stream" in content_type:
@@ -313,25 +318,57 @@ def _read_payload(response):
     raw = response.content
     if not raw or not raw.strip():
         return None
-    return json.loads(raw.decode())
+    return _parse_mcp_body(raw.decode("utf-8", "replace"))
 
 
 def _first_sse_json(response):
+    """最初の完全な JSON イベントを返す。
+
+    投稿本文の改行が JSON 文字列の中に生で入ると、SSE の空行でイベントが途切れる。
+    その場合でも本文より前にある投稿 ID を拾い、投稿成功として扱う。
+    """
     data_lines = []
+    raw_lines = []
     for line in response.iter_lines(decode_unicode=True):
         if line is None:
             continue
+        raw_lines.append(line)
         if line.startswith("data:"):
             data_lines.append(line[5:].lstrip())
             continue
         if line == "" and data_lines:
             payload = "\n".join(data_lines)
             if payload and payload != "[DONE]":
-                return json.loads(payload)
+                try:
+                    return json.loads(payload)
+                except json.JSONDecodeError:
+                    continue
             data_lines = []
-    if data_lines:
-        return json.loads("\n".join(data_lines))
-    return None
+    blob = "\n".join(raw_lines)
+    if not blob.strip():
+        return None
+    return _parse_mcp_body(blob)
+
+
+def _parse_mcp_body(text):
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        post_id = _id_in_broken_json(text)
+        if not post_id:
+            raise
+        return _id_result(post_id)
+
+
+def _id_in_broken_json(text):
+    match = _QUOTED_ID.search(text or "")
+    if not match:
+        return None
+    return _snowflake(match.group(1))
+
+
+def _id_result(post_id):
+    return {"content": [{"type": "text", "text": json.dumps({"data": {"id": post_id}})}]}
 
 
 def _post_id(result):
