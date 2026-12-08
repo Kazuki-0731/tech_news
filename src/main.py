@@ -7,7 +7,7 @@ from dotenv import load_dotenv
 
 from feed_parser import FeedParser
 from filter_engine import FilterEngine, load_user_stack
-from notifier import DiscordNotifier, is_notifiable
+from notifier import DiscordNotifier, compose_tweet, is_notifiable, x_post_enabled
 from db import SeenDB
 from pacing import POST_WINDOW, feed_interval, is_fetch_due, post_block_reason
 from translator import translate_entry
@@ -104,7 +104,12 @@ def _deliver_one(db, notifier, filter_engine):
             continue
         if entry.get("priority", 0) >= 8:
             translate_entry(entry)
-        notifier.send_batch([entry])
+        for item in notifier.send_batch([entry]):
+            db.enqueue_x_ticket(
+                item,
+                compose_tweet(item.get("title", ""), item.get("summary", ""), item.get("link", "")),
+            )
+            logger.info(f"X ticket ready title={item.get('title', '')[:80]}")
         db.record_post(now)
         db.index_news(entry, "delivered")
         logger.info(f"Delivered outbox={db.queue_size()} title={entry.get('title', '')[:80]}")
@@ -138,8 +143,16 @@ def main():
 
         logger.info("Starting feed check...")
         checked, queued = _check_feeds(parser, filter_engine, db)
+        if x_post_enabled():
+            logger.info("X posting uses this machine")
+        else:
+            logger.info("X posting is queued for the host loop")
         logger.info(f"Checked {checked} feeds, queued {queued}, outbox {db.queue_size()}")
         _deliver_one(db, notifier, filter_engine)
+        for expired in db.collect_expired_x_tickets():
+            notifier.notify_x_failure(expired, "6時間以内に投稿できなかった")
+            db.mark_x_ticket_notified(expired["id"])
+            logger.info(f"X ticket expired title={expired.get('title', '')[:80]}")
         db.cleanup(days=30)
         logger.info("Done")
     finally:

@@ -81,6 +81,21 @@ class SeenDB:
             """)
             conn.execute("CREATE INDEX IF NOT EXISTS idx_news_indexed ON news(indexed_at)")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_news_link ON news(link_key)")
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS x_ticket (
+                    id TEXT PRIMARY KEY,
+                    text TEXT NOT NULL,
+                    title TEXT,
+                    link TEXT,
+                    category TEXT,
+                    status TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    claimed_until TEXT,
+                    tweet_id TEXT,
+                    error TEXT,
+                    failure_notified INTEGER NOT NULL DEFAULT 0
+                )
+            """)
 
     def is_seen(self, entry_id):
         with sqlite3.connect(self.db_path) as conn:
@@ -100,6 +115,13 @@ class SeenDB:
         with sqlite3.connect(self.db_path) as conn:
             conn.execute("DELETE FROM seen WHERE seen_at < ?", (cutoff,))
             conn.execute("DELETE FROM news WHERE indexed_at < ?", (news_cutoff,))
+            conn.execute(
+                """
+                DELETE FROM x_ticket
+                WHERE status IN ('posted', 'expired') AND created_at < ?
+                """,
+                (news_cutoff,),
+            )
 
     def remember(self, entry, enqueue):
         """フィルタ通過分を既読にする。通知対象だけ送信キューに積む。"""
@@ -178,6 +200,160 @@ class SeenDB:
                 "DELETE FROM post_log WHERE posted_at < ?",
                 (_iso(when - timedelta(hours=1)),),
             )
+
+    def enqueue_x_ticket(self, entry, text, now=None):
+        """Discord に届いた投稿文を、ホストの loop が取り出すまで残す。"""
+        now = now or datetime.now(timezone.utc)
+        with sqlite3.connect(self.db_path) as conn:
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO x_ticket (
+                    id, text, title, link, category, status, created_at, failure_notified
+                ) VALUES (?, ?, ?, ?, ?, 'ready', ?, 0)
+                """,
+                (
+                    entry["id"],
+                    text,
+                    entry.get("title") or "",
+                    entry.get("link") or "",
+                    entry.get("category") or "",
+                    _iso(now),
+                ),
+            )
+
+    def claim_x_ticket(self, now=None, lease=timedelta(minutes=3), max_age=timedelta(hours=6)):
+        """ready を 1 件貸し出す。期限切れと、貸し出しが切れたものは先に片付ける。"""
+        now = now or datetime.now(timezone.utc)
+        conn = sqlite3.connect(self.db_path, isolation_level=None)
+        conn.row_factory = sqlite3.Row
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            self._release_stale_claims(conn, now)
+            conn.execute(
+                """
+                UPDATE x_ticket SET status = 'expired'
+                WHERE status = 'ready' AND created_at < ?
+                """,
+                (_iso(now - max_age),),
+            )
+            row = conn.execute(
+                """
+                SELECT id, text, title, link, category FROM x_ticket
+                WHERE status = 'ready'
+                ORDER BY created_at ASC, rowid ASC
+                LIMIT 1
+                """
+            ).fetchone()
+            ticket = None
+            if row is not None:
+                conn.execute(
+                    """
+                    UPDATE x_ticket SET status = 'claimed', claimed_until = ?
+                    WHERE id = ?
+                    """,
+                    (_iso(now + lease), row["id"]),
+                )
+                ticket = dict(row)
+            conn.execute("COMMIT")
+        except Exception:
+            conn.execute("ROLLBACK")
+            raise
+        finally:
+            conn.close()
+        return ticket
+
+    def ack_x_ticket(self, ticket_id, tweet_id):
+        with sqlite3.connect(self.db_path) as conn:
+            conn.execute(
+                """
+                UPDATE x_ticket
+                SET status = 'posted', tweet_id = ?, claimed_until = NULL, error = NULL
+                WHERE id = ?
+                """,
+                (tweet_id, ticket_id),
+            )
+
+    def release_x_ticket(self, ticket_id, error):
+        """投稿に失敗したチケットを ready に戻す。未通知なら Discord 用の内容を返す。"""
+        conn = sqlite3.connect(self.db_path, isolation_level=None)
+        conn.row_factory = sqlite3.Row
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute(
+                """
+                SELECT id, title, link, category, failure_notified FROM x_ticket
+                WHERE id = ?
+                """,
+                (ticket_id,),
+            ).fetchone()
+            if row is None:
+                conn.execute("COMMIT")
+                return None
+            conn.execute(
+                """
+                UPDATE x_ticket
+                SET status = 'ready', claimed_until = NULL, error = ?
+                WHERE id = ? AND status != 'posted'
+                """,
+                ((error or "")[:500], ticket_id),
+            )
+            conn.execute("COMMIT")
+        except Exception:
+            conn.execute("ROLLBACK")
+            raise
+        finally:
+            conn.close()
+        if row["failure_notified"]:
+            return None
+        return dict(row)
+
+    def collect_expired_x_tickets(self, now=None, max_age=timedelta(hours=6)):
+        """6 時間を過ぎた未投稿を expired にし、まだ通知していなければ返す。"""
+        now = now or datetime.now(timezone.utc)
+        cutoff = _iso(now - max_age)
+        conn = sqlite3.connect(self.db_path, isolation_level=None)
+        conn.row_factory = sqlite3.Row
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            self._release_stale_claims(conn, now)
+            rows = conn.execute(
+                """
+                SELECT id, title, link, category FROM x_ticket
+                WHERE failure_notified = 0
+                  AND created_at < ?
+                  AND status IN ('ready', 'expired')
+                """,
+                (cutoff,),
+            ).fetchall()
+            if rows:
+                conn.executemany(
+                    "UPDATE x_ticket SET status = 'expired' WHERE id = ?",
+                    [(row["id"],) for row in rows],
+                )
+            conn.execute("COMMIT")
+        except Exception:
+            conn.execute("ROLLBACK")
+            raise
+        finally:
+            conn.close()
+        return [dict(row) for row in rows]
+
+    def mark_x_ticket_notified(self, ticket_id):
+        with sqlite3.connect(self.db_path) as conn:
+            conn.execute(
+                "UPDATE x_ticket SET failure_notified = 1 WHERE id = ?",
+                (ticket_id,),
+            )
+
+    def _release_stale_claims(self, conn, now):
+        conn.execute(
+            """
+            UPDATE x_ticket
+            SET status = 'ready', claimed_until = NULL
+            WHERE status = 'claimed' AND (claimed_until IS NULL OR claimed_until <= ?)
+            """,
+            (_iso(now),),
+        )
 
     def find_duplicate(self, entry, now=None, within_days=7, dispositions=("queued", "delivered")):
         """直近の同じニュースがあればその id を返す。送信時は delivered だけを見る。"""

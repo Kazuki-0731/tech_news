@@ -59,8 +59,15 @@ def is_notifiable(entry):
     return True
 
 
+def x_post_enabled():
+    """1 のときだけ、このマシンの X API で投稿する。それ以外はチケットに残す。"""
+    return os.environ.get("X_POST_ENABLED", "0") == "1"
+
+
 def _x_poster():
     """有料 API ではなく、grok が保存した X ユーザー許可で投稿する。"""
+    if not x_post_enabled():
+        return None
     from x_mcp import XPoster
 
     poster = XPoster()
@@ -108,13 +115,19 @@ class DiscordNotifier:
         if security_skipped:
             print(f"Skipped {security_skipped} lower priority security entries (priority < 8)")
 
+        notified = []
         for entry in security_items + tech_items:
             webhook, kind = self._webhook_for(entry)
+            sent = False
             if not webhook:
                 print(f"No webhook configured for {kind}: {entry['title'][:60]}")
             else:
-                self._send_single(entry, webhook_url=webhook, is_priority=(entry["priority"] >= 8))
-            self._post_to_x(entry)
+                sent = self._send_single(entry, webhook_url=webhook, is_priority=(entry["priority"] >= 8))
+            if x_post_enabled():
+                self._post_to_x(entry)
+            elif sent:
+                notified.append(entry)
+        return notified
 
     def _send_single(self, entry, webhook_url=None, is_priority=False):
         color = 0xFF0000 if is_priority else 0x00FF00  # 赤 or 緑
@@ -138,7 +151,7 @@ class DiscordNotifier:
             "timestamp": entry["published"].isoformat() if entry["published"] else None
         }
 
-        self._post({"embeds": [embed]}, webhook_url=webhook_url)
+        return self._post({"embeds": [embed]}, webhook_url=webhook_url)
 
     def _send_batch_embed(self, entries):
         if not entries:
@@ -162,12 +175,14 @@ class DiscordNotifier:
         url = webhook_url or self.webhook_security
         if not url:
             print("No webhook URL available for post")
-            return
+            return False
         try:
             resp = requests.post(url, json=payload, timeout=10)
             resp.raise_for_status()
+            return True
         except Exception as e:
             print(f"Discord notification failed: {e}")
+            return False
 
     def _post_to_x(self, entry):
         if self._x is None:
@@ -180,6 +195,9 @@ class DiscordNotifier:
         except Exception as e:
             print(f"X post failed: {e}")
             self._notify_x_failure(entry, e)
+
+    def notify_x_failure(self, entry, error):
+        self._notify_x_failure(entry, error)
 
     def _notify_x_failure(self, entry, error):
         webhook, kind = self._webhook_for(entry)
