@@ -9,7 +9,12 @@ _DROP_QUERY = {
     "ncid", "ref", "fbclid", "gclid", "mc_cid", "mc_eid", "spm", "ocid",
 }
 # 見出しの重なりがこの値以上なら、別サイトの同じ記事とみなす。
-_DICE_THRESHOLD = 0.72
+# 別件の直近記事は 0.47 前後で、言い換えた同一ニュースは 0.70 前後だった。
+_DICE_THRESHOLD = 0.66
+# 見出しが少し弱いときは、本文の重なりでも同一ニュースとみなす。
+# 見出し 0.40 未満は、本文が近くても別件（修正情報の定型文など）とみなす。
+_TITLE_SUPPORT = 0.40
+_SUMMARY_SUPPORT = 0.55
 _PUNCT_RE = re.compile(r"[^\w]+", re.UNICODE)
 
 
@@ -40,8 +45,20 @@ def _bigrams(text):
     return [text[i:i + 2] for i in range(len(text) - 1)]
 
 
-def same_story(left_title, right_title):
-    """見出しが同じ、片方がもう片方を含む、または二字の重なりが大きい。"""
+def _dice(left, right):
+    left_grams = _bigrams(left)
+    right_grams = _bigrams(right)
+    if not left_grams or not right_grams:
+        return 0.0
+    overlap = sum((Counter(left_grams) & Counter(right_grams)).values())
+    return 2 * overlap / (len(left_grams) + len(right_grams))
+
+
+def same_story(left_title, right_title, left_summary="", right_summary=""):
+    """見出しが同じ、片方がもう片方を含む、または二字の重なりが大きい。
+
+    見出しだけでは言い換えに届かないときは、本文の重なりも見る。
+    """
     left = title_key(left_title)
     right = title_key(right_title)
     if not left or not right:
@@ -51,10 +68,9 @@ def same_story(left_title, right_title):
     short, long = (left, right) if len(left) <= len(right) else (right, left)
     if len(short) >= 12 and short in long:
         return True
-    left_grams = _bigrams(left)
-    right_grams = _bigrams(right)
-    if not left_grams or not right_grams:
+    title_dice = _dice(left, right)
+    if title_dice >= _DICE_THRESHOLD:
+        return True
+    if title_dice < _TITLE_SUPPORT:
         return False
-    overlap = sum((Counter(left_grams) & Counter(right_grams)).values())
-    dice = 2 * overlap / (len(left_grams) + len(right_grams))
-    return dice >= _DICE_THRESHOLD
+    return _dice(title_key(left_summary), title_key(right_summary)) >= _SUMMARY_SUPPORT

@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""ホストの loop が Discord 通知済みの投稿文を 1 件取り出す。"""
+"""ホストの loop が Discord 通知済みの投稿文を 1 件取り出す。
+
+直前の X 投稿から 2 分経つまではチケットを渡さない。連続分は ready のまま残る。
+"""
 
 import argparse
 import json
@@ -26,6 +29,12 @@ def main(argv=None):
     db = SeenDB(base / "data" / "seen.db")
 
     if args.command == "next":
+        db.retire_duplicate_x_tickets()
+        hold = db.x_post_hold_seconds()
+        if hold > 0 and db.has_ready_x_ticket():
+            json.dump({"hold_seconds": hold}, sys.stdout)
+            sys.stdout.write("\n")
+            return 0
         ticket = db.claim_x_ticket()
         if ticket:
             json.dump(ticket, sys.stdout, ensure_ascii=False)

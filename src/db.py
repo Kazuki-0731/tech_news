@@ -96,6 +96,22 @@ class SeenDB:
                     failure_notified INTEGER NOT NULL DEFAULT 0
                 )
             """)
+            columns = {row[1] for row in conn.execute("PRAGMA table_info(x_ticket)")}
+            if "posted_at" not in columns:
+                conn.execute("ALTER TABLE x_ticket ADD COLUMN posted_at TEXT")
+                conn.execute(
+                    """
+                    UPDATE x_ticket
+                    SET posted_at = ?
+                    WHERE id = (
+                        SELECT id FROM x_ticket
+                        WHERE status = 'posted'
+                        ORDER BY created_at DESC, rowid DESC
+                        LIMIT 1
+                    )
+                    """,
+                    (_iso(datetime.now(timezone.utc)),),
+                )
 
     def is_seen(self, entry_id):
         with sqlite3.connect(self.db_path) as conn:
@@ -262,16 +278,65 @@ class SeenDB:
             conn.close()
         return ticket
 
-    def ack_x_ticket(self, ticket_id, tweet_id):
+    def ack_x_ticket(self, ticket_id, tweet_id, now=None):
+        now = now or datetime.now(timezone.utc)
         with sqlite3.connect(self.db_path) as conn:
             conn.execute(
                 """
                 UPDATE x_ticket
-                SET status = 'posted', tweet_id = ?, claimed_until = NULL, error = NULL
+                SET status = 'posted', tweet_id = ?, posted_at = ?, claimed_until = NULL, error = NULL
                 WHERE id = ?
                 """,
-                (tweet_id, ticket_id),
+                (tweet_id, _iso(now), ticket_id),
             )
+
+    def retire_duplicate_x_tickets(self):
+        """投稿済みと同じニュースの待ちチケットは、投稿せず duplicate にする。"""
+        with sqlite3.connect(self.db_path) as conn:
+            conn.row_factory = sqlite3.Row
+            posted = conn.execute(
+                "SELECT title, text FROM x_ticket WHERE status = 'posted'"
+            ).fetchall()
+            ready = conn.execute(
+                "SELECT id, title, text FROM x_ticket WHERE status = 'ready'"
+            ).fetchall()
+            for row in ready:
+                if any(
+                    same_story(row["title"], prev["title"], row["text"] or "", prev["text"] or "")
+                    for prev in posted
+                ):
+                    conn.execute(
+                        """
+                        UPDATE x_ticket
+                        SET status = 'duplicate', claimed_until = NULL, error = NULL
+                        WHERE id = ? AND status = 'ready'
+                        """,
+                        (row["id"],),
+                    )
+
+    def has_ready_x_ticket(self):
+        with sqlite3.connect(self.db_path) as conn:
+            row = conn.execute(
+                "SELECT 1 FROM x_ticket WHERE status = 'ready' LIMIT 1"
+            ).fetchone()
+        return row is not None
+
+    def x_post_hold_seconds(self, now=None, min_gap=timedelta(seconds=120)):
+        """直前の X 投稿から min_gap 経つまで、次を出さない秒数。0 なら出してよい。"""
+        now = now or datetime.now(timezone.utc)
+        with sqlite3.connect(self.db_path) as conn:
+            row = conn.execute(
+                "SELECT MAX(posted_at) FROM x_ticket WHERE posted_at IS NOT NULL"
+            ).fetchone()
+        if row is None or not row[0]:
+            return 0
+        posted = datetime.fromisoformat(row[0])
+        if posted.tzinfo is None:
+            posted = posted.replace(tzinfo=timezone.utc)
+        remain = (posted + min_gap - now).total_seconds()
+        if remain <= 0:
+            return 0
+        return int(remain + 0.999)
 
     def release_x_ticket(self, ticket_id, error):
         """投稿に失敗したチケットを ready に戻す。未通知なら Discord 用の内容を返す。"""
@@ -364,17 +429,17 @@ class SeenDB:
         with sqlite3.connect(self.db_path) as conn:
             rows = conn.execute(
                 f"""
-                SELECT id, title, link_key FROM news
+                SELECT id, title, link_key, summary FROM news
                 WHERE disposition IN ({placeholders})
                   AND indexed_at >= ?
                   AND id != ?
                 """,
                 (*marks, _iso(now - timedelta(days=within_days)), entry["id"]),
             ).fetchall()
-        for row_id, title, row_link in rows:
+        for row_id, title, row_link, summary in rows:
             if link and row_link and link == row_link:
                 return row_id
-            if same_story(entry.get("title", ""), title):
+            if same_story(entry.get("title", ""), title, entry.get("summary", ""), summary or ""):
                 return row_id
         return None
 

@@ -60,7 +60,10 @@ def is_notifiable(entry):
 
 
 def x_post_enabled():
-    """1 のときだけ、このマシンの X API で投稿する。それ以外はチケットに残す。"""
+    """1 のときだけ、このマシンの X API トークンで投稿する。課金される。
+
+    0 のときはチケットに残す。投稿は Grok チャットの X 接続が行う。
+    """
     return os.environ.get("X_POST_ENABLED", "0") == "1"
 
 
